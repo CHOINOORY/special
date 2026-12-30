@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>퇴근 보고</title>
+<style>
+:root{color-scheme:light;--bg:#eef1f6;--card:#fff;--ink:#182238;--sub:#5b657a;--line:#cdd4e0;--accent:#2f4bb8;--on:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#121826;--card:#1c2436;--ink:#eaeef8;--sub:#a3adc2;--line:#35405a;--accent:#93a8ff;--on:#101730}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+main{max-width:420px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
+h1{font-size:26px;margin:0}
+h2{font-size:17px;margin:28px 0 8px}
+p{margin:4px 0;color:var(--sub)}
+input,select,button{font:inherit;width:100%;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px;margin-top:8px}
+button{font-weight:600}
+button.main,button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+button:disabled{opacity:.45}
+#times{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-variant-numeric:tabular-nums}
+#times button{margin:0;font-size:19px}
+#times button:last-child{grid-column:span 3}
+pre{white-space:pre-wrap;background:var(--card);border-radius:10px;padding:14px;margin:0;font:inherit}
+.link{background:none;border:0;color:var(--sub);text-decoration:underline;font-weight:400}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>퇴근 보고</h1>
+<p id="msg" role="status"></p>
+
+<section id="login">
+<input id="pw" type="password" placeholder="팀 비밀번호" autocomplete="current-password">
+<button class="main" id="enter">들어가기</button>
+</section>
+
+<section id="who" hidden>
+<select id="name"></select>
+<button class="main" id="pick">이 이름으로 시작</button>
+</section>
+
+<section id="app" hidden>
+<p id="me"></p>
+<h2>오늘 몇 시에 퇴근하나요?</h2>
+<div id="times"></div>
+<button class="link" id="cancel">선택 취소</button>
+<h2>내 시간대 보고 내용</h2>
+<pre id="report"></pre>
+<p id="who-sends"></p>
+<button class="main" id="send" hidden>카톡 보내기</button>
+<button class="link" id="rename">이름 바꾸기</button>
+</section>
+</main>
+
+<script>
+// Apps Script 배포 후 받은 웹 앱 URL을 여기에 붙여넣으세요
+const API = 'https://script.google.com/macros/s/AKfycbxN02fC4WYQ3GA3mistCtjuWcineD13xpoMoXO3N59WLm9loeILNrUu6RFpAp0xkxOu/exec';
+const TIMES = ['18:00','18:10','18:20','18:30','18:40','18:50','19:00'];
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){ try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch {} }
+};
+let pw = store.get('pw'), me = store.get('name'), data = null, busy = false, pending = null, text = '';
+
+async function call(extra) {
+  if (!pw) return;
+  if (busy) { if (extra) pending = extra; return; } // 새로고침 중 누른 선택은 이어서 처리
+  busy = true;
+  const sent = pw;
+  try {
+    const res = await fetch(API, {method:'POST', body:JSON.stringify({pw:sent, ...extra})});
+    const json = await res.json();
+    if (json.error) {
+      $('msg').textContent = json.error;
+      if (json.auth) { pw = ''; data = null; store.set('pw',''); }
+    } else {
+      data = json;
+      store.set('pw', sent);
+      if (!pending) $('msg').textContent = '';
+    }
+  } catch {
+    $('msg').textContent = '연결하지 못했어요. 인터넷을 확인하고 다시 시도하세요.';
+    data = null;
+  }
+  busy = false;
+  const next = pending; pending = null;
+  if (next && pw) return call(next);
+  render();
+}
+
+// 누르는 즉시 버튼 색을 바꾸고 저장
+function choose(time) {
+  [...$('times').children].forEach((x,i) => x.setAttribute('aria-pressed', TIMES[i] === time));
+  $('msg').textContent = '저장 중이에요…';
+  $('send').hidden = true;
+  call({action:'set', name:me, time});
+}
+
+function render() {
+  const known = data && data.members.includes(me);
+  $('login').hidden = !!data;
+  $('who').hidden = !data || known;
+  $('app').hidden = !known;
+  if (!data) return;
+  if (!known) {
+    if ($('name').options.length !== data.members.length)
+      $('name').replaceChildren(...data.members.map(n => new Option(n)));
+    return;
+  }
+
+  const mine = data.entries[me];
+  $('me').textContent = me + ' · ' + data.date + ' · 자정까지 선택 가능';
+  [...$('times').children].forEach((x,i) => x.setAttribute('aria-pressed', mine === TIMES[i]));
+  $('cancel').hidden = !mine;
+
+  // 내가 고른 시간의 명단만 보고. 보고자는 그 시간대에서 순번이 가장 빠른 사람
+  const list = mine ? data.members.filter(n => data.entries[n] === mine) : [];
+  const [, m, d] = data.date.split('-');
+  text = list.length ? `[${+m}/${+d} ${mine} 퇴근 보고] ${list.length}명\n${list.join(', ')}` : '';
+  $('report').textContent = text || '퇴근 시간을 선택하면 보고 내용이 보여요.';
+  const reporter = list[0];
+  $('who-sends').textContent = !reporter ? '' :
+    reporter === me ? mine + ' 보고자는 본인이에요.' : mine + ' 보고자: ' + reporter;
+  $('send').hidden = reporter !== me;
+}
+
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(text);
+    $('msg').textContent = '복사했어요. 카톡방에 붙여넣으세요.';
+  } catch {
+    $('msg').textContent = '보고 내용을 길게 눌러 복사하세요.';
+  }
+}
+
+TIMES.forEach(t => {
+  const b = document.createElement('button');
+  b.textContent = t;
+  b.onclick = () => choose(t);
+  $('times').append(b);
+});
+$('cancel').onclick = () => choose('');
+$('enter').onclick = () => { pw = $('pw').value; call(); };
+$('pick').onclick = () => { me = $('name').value; store.set('name', me); render(); };
+$('rename').onclick = () => { me = ''; store.set('name',''); render(); };
+$('send').onclick = () => {
+  if (!navigator.share) return copy();
+  navigator.share({text}).catch(e => { if (e.name !== 'AbortError') copy(); });
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) call(); });
+setInterval(() => { if (!document.hidden) call(); }, 30000);
+// 저장된 비밀번호를 확인하는 동안에는 입력창을 숨김
+if (pw) { $('login').hidden = true; $('msg').textContent = '확인 중이에요…'; }
+call();
+</script>
+</body>
+</html>
