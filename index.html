@@ -50,13 +50,14 @@ pre{white-space:pre-wrap;background:var(--card);border-radius:10px;padding:14px;
 <pre id="report"></pre>
 <p id="who-sends"></p>
 <button class="main" id="send" hidden>카톡 보내기</button>
+<button id="copybtn" hidden>복사해서 보내기</button>
 <button class="link" id="rename">이름 바꾸기</button>
 </section>
 </main>
 
 <script>
 // Apps Script 배포 후 받은 웹 앱 URL을 여기에 붙여넣으세요
-const API = 'https://script.google.com/macros/s/AKfycbxN02fC4WYQ3GA3mistCtjuWcineD13xpoMoXO3N59WLm9loeILNrUu6RFpAp0xkxOu/exec';
+const API = 'https://script.google.com/macros/s/AKfycbzdis-E7nX9wd608c0634hZsfL_AR2SF9phZvnOVmAaEDj3jvLsn-l-rXuIK-ENVfd5/exec';
 const TIMES = ['18:00','18:10','18:20','18:30','18:40','18:50','19:00'];
 
 const $ = id => document.getElementById(id);
@@ -96,7 +97,7 @@ async function call(extra) {
 function choose(time) {
   [...$('times').children].forEach((x,i) => x.setAttribute('aria-pressed', TIMES[i] === time));
   $('msg').textContent = '저장 중이에요…';
-  $('send').hidden = true;
+  $('send').hidden = $('copybtn').hidden = true;
   call({action:'set', name:me, time});
 }
 
@@ -125,7 +126,7 @@ function render() {
   const reporter = list[0];
   $('who-sends').textContent = !reporter ? '' :
     reporter === me ? mine + ' 보고자는 본인이에요.' : mine + ' 보고자: ' + reporter;
-  $('send').hidden = reporter !== me;
+  $('send').hidden = $('copybtn').hidden = reporter !== me;
 }
 
 async function copy() {
@@ -147,6 +148,7 @@ $('cancel').onclick = () => choose('');
 $('enter').onclick = () => { pw = $('pw').value; call(); };
 $('pick').onclick = () => { me = $('name').value; store.set('name', me); render(); };
 $('rename').onclick = () => { me = ''; store.set('name',''); render(); };
+$('copybtn').onclick = copy;
 $('send').onclick = () => {
   if (!navigator.share) return copy();
   navigator.share({text}).catch(e => { if (e.name !== 'AbortError') copy(); });
