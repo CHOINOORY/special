@@ -154,7 +154,7 @@ $('send').onclick = () => {
   navigator.share({text}).catch(e => { if (e.name !== 'AbortError') copy(); });
 };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) call(); });
-setInterval(() => { if (!document.hidden) call(); }, 30000);
+setInterval(() => { if (!document.hidden) call(); }, 10000);
 // 저장된 비밀번호를 확인하는 동안에는 입력창을 숨김
 if (pw) { $('login').hidden = true; $('msg').textContent = '확인 중이에요…'; }
 call();
