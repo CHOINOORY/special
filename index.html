@@ -55,6 +55,16 @@ main{max-width:1000px}
 #cal small{font-size:13px;font-weight:400}
 #cal b{font-size:19px}
 #cal i{font-style:normal;font-size:10px;height:13px}
+:root{--red:#c62828;--redbg:#c62828}
+@media (prefers-color-scheme:dark){:root{--red:#ff8a80}}
+.calcard{background:var(--card);border-radius:12px;padding:10px 8px}
+.nav>div{flex:1;text-align:center;line-height:1.35}
+.nav>div b{display:block;font-size:21px}
+.nav>div small{color:var(--sub);font-size:14px}
+#cal button.red{color:var(--red)}
+#cal button.red[aria-pressed=true]{background:var(--redbg);border-color:var(--redbg);color:#fff}
+#cal button:disabled{opacity:.6}
+h3.red-day{color:var(--red)}
 </style>
 </head>
 <body>
@@ -109,8 +119,10 @@ main{max-width:1000px}
 <p id="updated"></p>
 </div>
 <div id="week" hidden>
-<div class="nav"><button id="prev" aria-label="이전 주">◀</button><b id="range"></b><button id="next" aria-label="다음 주">▶</button></div>
+<div class="calcard">
+<div class="nav"><button id="prev" aria-label="이전 주">◀</button><div><b id="weekname"></b><small id="range"></small></div><button id="next" aria-label="다음 주">▶</button></div>
 <div id="cal"></div>
+</div>
 <div id="days"></div>
 </div>
 </div>
@@ -249,12 +261,24 @@ function renderManual() {
   $('erase').hidden = !row;
 }
 
+// 대한민국 공휴일. 해가 바뀌면 추가 (임시공휴일도 여기에)
+const HOLIDAYS = {
+  '2026-12-25':'성탄절',
+  '2027-01-01':'신정', '2027-02-06':'설 연휴', '2027-02-07':'설날', '2027-02-08':'설 연휴', '2027-02-09':'대체공휴일',
+  '2027-03-01':'3·1절', '2027-05-01':'노동절', '2027-05-03':'대체공휴일', '2027-05-05':'어린이날', '2027-05-13':'부처님오신날',
+  '2027-06-06':'현충일', '2027-07-17':'제헌절', '2027-07-19':'대체공휴일', '2027-08-15':'광복절', '2027-08-16':'대체공휴일',
+  '2027-09-14':'추석 연휴', '2027-09-15':'추석', '2027-09-16':'추석 연휴', '2027-10-03':'개천절', '2027-10-04':'대체공휴일',
+  '2027-10-09':'한글날', '2027-10-11':'대체공휴일', '2027-12-25':'성탄절', '2027-12-27':'대체공휴일'
+};
+const isRed = d => !!HOLIDAYS[d] || weekday(d) === '일';
+
 // 월요일~일요일 단위. 기록은 30일 동안 보관
 function renderWeek() {
   const day = new Date(data.date + 'T00:00:00Z');
   day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7 - weeksAgo * 7);
   const dates = [...Array(7)].map((_, i) => new Date(+day + i * 864e5).toISOString().slice(0,10));
-  $('range').textContent = md(dates[0]) + ' ~ ' + md(dates[6]);
+  $('weekname').textContent = weeksAgo === 0 ? '이번 주' : weeksAgo === 1 ? '지난주' : weeksAgo + '주 전';
+  $('range').textContent = `${md(dates[0])}(월) – ${md(dates[6])}(일)`;
   $('prev').disabled = weeksAgo >= 4;
   $('next').disabled = weeksAgo === 0;
   if (!data.history) return $('days').replaceChildren(el('p', 'Code.gs를 새 버전으로 배포해 주세요.'));
@@ -266,8 +290,9 @@ function renderWeek() {
     const has = data.history.some(r => r[0] === date);
     b.append(el('small', weekday(date)), el('b', +date.slice(8)), el('i', has ? '●' : ''));
     b.setAttribute('aria-pressed', date === picked);
-    b.setAttribute('aria-label', md(date) + ' ' + weekday(date) + '요일' + (has ? ', 기록 있음' : ''));
+    b.setAttribute('aria-label', md(date) + ' ' + weekday(date) + '요일' + (has ? ', 기록 있음' : '') + (HOLIDAYS[date] ? ', ' + HOLIDAYS[date] : ''));
     b.disabled = date > data.date;
+    if (isRed(date)) b.className = 'red';
     b.onclick = () => { picked = date; renderWeek(); };
     return b;
   }));
@@ -278,7 +303,10 @@ function renderWeek() {
     li.append(el('b', g.label), el('span', g.names + ' (' + g.count + '명)'));
     ul.append(li);
   });
-  $('days').replaceChildren(el('h3', md(picked) + ' (' + weekday(picked) + ') · ' + pairs.length + '명'),
+  const head = el('h3', md(picked) + ' (' + weekday(picked) + ') · ' + pairs.length + '명');
+  if (HOLIDAYS[picked]) head.append(el('span', ' · ' + HOLIDAYS[picked]));
+  if (isRed(picked)) head.className = 'red-day';
+  $('days').replaceChildren(head,
     pairs.length ? ul : el('p', '이 날은 기록이 없어요.'));
 }
 
