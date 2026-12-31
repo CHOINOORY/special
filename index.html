@@ -20,8 +20,11 @@ button.main,button[aria-pressed=true]{background:var(--accent);border-color:var(
 button:disabled{opacity:.45}
 #app{display:grid;gap:24px;margin-top:12px}
 #app h2{margin:0 0 8px}
-#times{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;font-variant-numeric:tabular-nums}
-#times button{margin:0}
+#leave{min-height:110px;font-size:30px;margin:0}
+.grid{display:grid;gap:8px;font-variant-numeric:tabular-nums}
+#hours{grid-template-columns:repeat(4,1fr);margin-top:8px}
+#hours button,#slots button{margin:0;padding:8px 4px}
+#slots{grid-template-columns:repeat(2,1fr);margin-top:8px}
 #board{list-style:none;margin:0;padding:0;background:var(--card);border-radius:12px;font-variant-numeric:tabular-nums}
 #board li{display:grid;grid-template-columns:7.2em 1fr auto;gap:10px;align-items:baseline;padding:12px 14px;border-top:1px solid var(--line)}
 #board li:first-child{border-top:0}
@@ -67,9 +70,21 @@ main{max-width:1000px}
 </div>
 <div id="mine">
 <p id="me"></p>
-<h2>오늘 몇 시에 퇴근하나요?</h2>
-<div id="times"></div>
-<button class="link" id="cancel">선택 취소</button>
+<button class="main" id="leave">퇴근</button>
+<p id="result"></p>
+<button class="link" id="cancel">퇴근 취소</button>
+<button class="link" id="open" aria-expanded="false">시간 직접 입력</button>
+<div id="manual" hidden>
+<select id="date" aria-label="날짜"></select>
+<p id="saved"></p>
+<div id="hours" class="grid"></div>
+<div id="slots" class="grid"></div>
+<div id="other" hidden>
+<input id="time" type="time" aria-label="퇴근 시각">
+<button class="main" id="save">이 시각으로 저장</button>
+</div>
+<button class="link" id="erase">이 날짜 기록 지우기</button>
+</div>
 <button class="link" id="rename">이름 바꾸기</button>
 </div>
 </div>
@@ -81,6 +96,7 @@ main{max-width:1000px}
 <div id="today">
 <h2 id="title">오늘 퇴근 현황</h2>
 <ul id="board"></ul>
+<p id="none" hidden>아직 퇴근자가 없어요.</p>
 <p id="updated"></p>
 </div>
 <div id="week" hidden>
@@ -94,9 +110,19 @@ main{max-width:1000px}
 <script>
 // Apps Script 배포 후 받은 웹 앱 URL을 여기에 붙여넣으세요
 const API = 'https://script.google.com/macros/s/AKfycbzdis-E7nX9wd608c0634hZsfL_AR2SF9phZvnOVmAaEDj3jvLsn-l-rXuIK-ENVfd5/exec';
-const TIMES = ['18:00','18:10','18:20','18:30','18:40','18:50'];
-// 18:00 칸은 18:00~18:09 퇴근을 뜻함
-const label = t => t + '~' + t.slice(0,4) + '9';
+// 19:00 전은 10분 칸, 19:00부터는 한 칸에 모으고 실제 시각을 함께 표시
+const slotOf = t => t >= '19:00' ? '19:00' : t.slice(0,4) + '0';
+const label = t => t >= '19:00' ? '19:00 이후' : t.slice(0,4) + '0~' + t.slice(0,4) + '9';
+const describe = t => !t ? '' : t >= '19:00' ? t : label(t);
+// [[이름, 시각], ...] 을 기록이 있는 칸만 묶음
+function group(pairs) {
+  const slots = [...new Set(pairs.map(p => slotOf(p[1])))].sort();
+  return slots.map(s => {
+    const list = pairs.filter(p => slotOf(p[1]) === s);
+    return {label: label(s), count: list.length,
+      names: list.map(([n,t]) => s === '19:00' ? n + ' ' + t : n).join(', ')};
+  });
+}
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -121,7 +147,8 @@ async function call(extra) {
       store.set('pw', sent);
       updated = new Date().toLocaleTimeString('ko-KR');
       if (extra) failed = false;
-      if (!pending && !failed) $('msg').textContent = '';
+      if (!pending && !failed) $('msg').textContent = !extra ? '' : extra.action === 'cancel' ? '지웠어요.' : '저장했어요.';
+      if (json.v !== 3) { failed = true; $('msg').textContent = 'Code.gs를 새 버전으로 배포해 주세요.'; }
     }
   } catch {
     // 연결이 끊겨도 마지막 현황은 화면에 남겨 둠
@@ -134,12 +161,11 @@ async function call(extra) {
   render();
 }
 
-// 누르는 즉시 버튼 색을 바꾸고 저장
-function choose(time) {
-  [...$('times').children].forEach((x,i) => x.setAttribute('aria-pressed', TIMES[i] === time));
+// 저장 요청. 결과는 서버가 정함
+function send(action, extra) {
   failed = false;
   $('msg').textContent = '저장 중이에요…';
-  call({action:'set', name:me, time});
+  call({action, name:me, ...extra});
 }
 
 function render() {
@@ -156,25 +182,43 @@ function render() {
 
   const mine = data.entries[me];
   $('me').textContent = me;
-  [...$('times').children].forEach((x,i) => x.setAttribute('aria-pressed', mine === TIMES[i]));
+  $('leave').textContent = mine ? '퇴근 다시 기록' : '퇴근';
+  $('result').textContent = mine ? describe(mine) + ' 퇴근으로 기록됐어요.' : '퇴근하는 순간에 눌러 주세요.';
   $('cancel').hidden = !mine;
+  renderManual();
 
   const [, m, d] = data.date.split('-');
-  const total = data.members.filter(n => TIMES.includes(data.entries[n])).length;
-  $('title').textContent = `${+m}/${+d} 퇴근 현황 · ${total}명`;
-  $('board').replaceChildren(...TIMES.map(t => {
-    const list = data.members.filter(n => data.entries[n] === t);
+  const pairs = data.members.filter(n => data.entries[n]).map(n => [n, data.entries[n]]);
+  $('title').textContent = `${+m}/${+d} 퇴근 현황 · ${pairs.length}명`;
+  $('board').replaceChildren(...group(pairs).map(g => {
     const li = document.createElement('li');
-    const time = document.createElement('b'), who = document.createElement('span'), count = document.createElement('em');
-    time.textContent = label(t);
-    who.textContent = list.join(', ') || '-';
-    if (!list.length) who.className = 'empty';
-    count.textContent = list.length ? list.length + '명' : '';
-    li.append(time, who, count);
+    li.append(el('b', g.label), el('span', g.names), el('em', g.count + '명'));
     return li;
   }));
+  $('board').hidden = !pairs.length;
+  $('none').hidden = !!pairs.length;
   $('updated').textContent = '마지막 갱신 ' + updated;
   renderWeek();
+}
+
+function el(tag, text) { const e = document.createElement(tag); e.textContent = text; return e; }
+const md = d => +d.slice(5,7) + '/' + +d.slice(8);
+const weekday = d => '일월화수목금토'[new Date(d + 'T00:00:00Z').getUTCDay()];
+
+// 지난주 월요일부터 오늘까지, 최신 날짜가 위
+function renderManual() {
+  const box = $('date');
+  if (box.options[0]?.value !== data.date) {
+    const day = new Date(data.date + 'T00:00:00Z');
+    const count = (day.getUTCDay() + 6) % 7 + 8;
+    box.replaceChildren(...Array.from({length: count}, (_, i) => {
+      const date = new Date(day - i * 864e5).toISOString().slice(0,10);
+      return new Option(md(date) + ' (' + weekday(date) + ')' + (i ? '' : ' 오늘'), date);
+    }));
+  }
+  const row = (data.history || []).find(r => r[0] === box.value && r[1] === me);
+  $('saved').textContent = row ? '현재 기록: ' + describe(row[2]) : '기록 없음';
+  $('erase').hidden = !row;
 }
 
 // 월요일~일요일 단위. 기록은 30일 동안 보관
@@ -182,25 +226,21 @@ function renderWeek() {
   const day = new Date(data.date + 'T00:00:00Z');
   day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7 - weeksAgo * 7);
   const dates = [...Array(7)].map((_, i) => new Date(+day + i * 864e5).toISOString().slice(0,10));
-  const md = d => +d.slice(5,7) + '/' + +d.slice(8);
   $('range').textContent = md(dates[0]) + ' ~ ' + md(dates[6]);
   $('prev').disabled = weeksAgo >= 4;
   $('next').disabled = weeksAgo === 0;
-  const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
   if (!data.history) return $('days').replaceChildren(el('p', 'Code.gs를 새 버전으로 배포해 주세요.'));
   const out = [];
-  dates.forEach((date, i) => {
-    const rows = data.history.filter(r => r[0] === date && TIMES.includes(r[2]));
-    if (!rows.length) return;
+  [...dates].reverse().forEach(date => {
+    const pairs = data.history.filter(r => r[0] === date).map(r => [r[1], r[2]]);
+    if (!pairs.length) return;
     const ul = document.createElement('ul');
-    TIMES.forEach(t => {
-      const list = rows.filter(r => r[2] === t).map(r => r[1]);
-      if (!list.length) return;
+    group(pairs).forEach(g => {
       const li = document.createElement('li');
-      li.append(el('b', label(t)), el('span', list.join(', ') + ' (' + list.length + '명)'));
+      li.append(el('b', g.label), el('span', g.names + ' (' + g.count + '명)'));
       ul.append(li);
     });
-    out.unshift(el('h3', md(date) + ' (' + '월화수목금토일'[i] + ') · ' + rows.length + '명'), ul);
+    out.push(el('h3', md(date) + ' (' + weekday(date) + ') · ' + pairs.length + '명'), ul);
   });
   $('days').replaceChildren(...(out.length ? out : [el('p', '이 주에는 기록이 없어요.')]));
 }
@@ -212,17 +252,39 @@ function showTab(week) {
   $('tab-week').setAttribute('aria-pressed', week);
 }
 
-TIMES.forEach(t => {
-  const b = document.createElement('button');
-  b.textContent = label(t);
-  b.onclick = () => choose(t);
-  $('times').append(b);
+function pickHour(hour) {
+  [...$('hours').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.hour === hour));
+  $('other').hidden = hour !== 'other';
+  $('slots').replaceChildren(...(hour === 'other' ? [] : [0,1,2,3,4,5].map(i => {
+    const t = hour + ':' + i + '0', b = el('button', label(t));
+    b.onclick = () => send('manual', {date: $('date').value, time: t});
+    return b;
+  })));
+}
+['16','17','18','other'].forEach(h => {
+  const b = el('button', h === 'other' ? '그 외' : h + '시');
+  b.dataset.hour = h;
+  b.onclick = () => pickHour(h);
+  $('hours').append(b);
 });
+$('leave').onclick = () => {
+  const mine = data.entries[me];
+  // 이미 기록이 있으면 실수로 덮어쓰지 않게 한 번 확인
+  if (mine && !confirm(describe(mine) + ' 기록을 지금 시각으로 바꿀까요?')) return;
+  send('leave');
+};
+$('cancel').onclick = () => send('cancel');
+$('open').onclick = () => {
+  $('manual').hidden = !$('manual').hidden;
+  $('open').setAttribute('aria-expanded', !$('manual').hidden);
+};
+$('date').onchange = renderManual;
+$('save').onclick = () => send('manual', {date: $('date').value, time: $('time').value});
+$('erase').onclick = () => send('cancel', {date: $('date').value});
 $('tab-today').onclick = () => showTab(false);
 $('tab-week').onclick = () => showTab(true);
 $('prev').onclick = () => { weeksAgo++; renderWeek(); };
 $('next').onclick = () => { weeksAgo--; renderWeek(); };
-$('cancel').onclick = () => choose('');
 $('enter').onclick = () => { pw = $('pw').value; call(); };
 $('pick').onclick = () => { me = $('name').value; store.set('name', me); render(); };
 $('rename').onclick = () => { me = ''; store.set('name',''); render(); };
