@@ -48,7 +48,7 @@ main{max-width:1000px}
 #week h3{font-size:16px;margin:16px 0 6px}
 #week ul{list-style:none;margin:0;padding:4px 14px;background:var(--card);border-radius:12px}
 #week li{display:grid;grid-template-columns:7.2em 1fr;gap:10px;padding:8px 0;word-break:keep-all;font-variant-numeric:tabular-nums}
-#missing{margin-top:8px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;word-break:keep-all}
+#missing,#prevmissing{margin-top:8px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;word-break:keep-all}
 </style>
 </head>
 <body>
@@ -99,6 +99,7 @@ main{max-width:1000px}
 <ul id="board"></ul>
 <p id="none" hidden>아직 퇴근자가 없어요.</p>
 <div id="missing"></div>
+<div id="prevmissing"></div>
 <p id="updated"></p>
 </div>
 <div id="week" hidden>
@@ -201,6 +202,16 @@ function render() {
   $('none').hidden = !!pairs.length;
   const rest = data.members.filter(n => !data.entries[n]);
   $('missing').textContent = rest.length ? `아직 기록 안 한 사람 (${rest.length}명): ${rest.join(', ')}` : '전원 기록 완료';
+  // 전날: 기록이 있는 가장 최근 평일 (주말과 아무도 기록하지 않은 휴일은 건너뜀)
+  const last = (data.history || []).map(r => r[0])
+    .filter(x => x < data.date && !'토일'.includes(weekday(x))).sort().pop();
+  $('prevmissing').hidden = !last;
+  if (last) {
+    const done = new Set(data.history.filter(r => r[0] === last).map(r => r[1]));
+    const no = data.members.filter(n => !done.has(n));
+    $('prevmissing').textContent = md(last) + ' (' + weekday(last) + ') ' +
+      (no.length ? `기록 안 한 사람 (${no.length}명): ${no.join(', ')}` : '전원 기록 완료');
+  }
   $('updated').textContent = '마지막 갱신 ' + updated;
   renderWeek();
 }
