@@ -55,16 +55,18 @@ main{max-width:1000px}
 #cal small{font-size:13px;font-weight:400}
 #cal b{font-size:19px}
 #cal i{font-style:normal;font-size:10px;height:13px}
-:root{--red:#c62828;--redbg:#c62828}
-@media (prefers-color-scheme:dark){:root{--red:#ff8a80}}
+:root{--red:#c62828;--redbg:#c62828;--blue:#1565d8}
+@media (prefers-color-scheme:dark){:root{--red:#ff8a80;--blue:#82b1ff}}
 .calcard{background:var(--card);border-radius:12px;padding:10px 8px}
 .nav>div{flex:1;text-align:center;line-height:1.35}
 .nav>div b{display:block;font-size:21px}
 .nav>div small{color:var(--sub);font-size:14px}
 #cal button.red{color:var(--red)}
+#cal button.blue:not([aria-pressed=true]){color:var(--blue)}
 #cal button.red[aria-pressed=true]{background:var(--redbg);border-color:var(--redbg);color:#fff}
 #cal button:disabled{opacity:.6}
-h3.red-day{color:var(--red)}
+#week h3.red{color:var(--red)}
+#week h3.blue{color:var(--blue)}
 </style>
 </head>
 <body>
@@ -270,7 +272,8 @@ const HOLIDAYS = {
   '2027-09-14':'추석 연휴', '2027-09-15':'추석', '2027-09-16':'추석 연휴', '2027-10-03':'개천절', '2027-10-04':'대체공휴일',
   '2027-10-09':'한글날', '2027-10-11':'대체공휴일', '2027-12-25':'성탄절', '2027-12-27':'대체공휴일'
 };
-const isRed = d => !!HOLIDAYS[d] || weekday(d) === '일';
+// 공휴일·일요일은 빨간색, 토요일은 파란색 (토요일이 공휴일이면 빨간색)
+const dayColor = d => HOLIDAYS[d] || weekday(d) === '일' ? 'red' : weekday(d) === '토' ? 'blue' : '';
 
 // 월요일~일요일 단위. 기록은 30일 동안 보관
 function renderWeek() {
@@ -292,7 +295,7 @@ function renderWeek() {
     b.setAttribute('aria-pressed', date === picked);
     b.setAttribute('aria-label', md(date) + ' ' + weekday(date) + '요일' + (has ? ', 기록 있음' : '') + (HOLIDAYS[date] ? ', ' + HOLIDAYS[date] : ''));
     b.disabled = date > data.date;
-    if (isRed(date)) b.className = 'red';
+    b.className = dayColor(date);
     b.onclick = () => { picked = date; renderWeek(); };
     return b;
   }));
@@ -305,7 +308,7 @@ function renderWeek() {
   });
   const head = el('h3', md(picked) + ' (' + weekday(picked) + ') · ' + pairs.length + '명');
   if (HOLIDAYS[picked]) head.append(el('span', ' · ' + HOLIDAYS[picked]));
-  if (isRed(picked)) head.className = 'red-day';
+  head.className = dayColor(picked);
   $('days').replaceChildren(head,
     pairs.length ? ul : el('p', '이 날은 기록이 없어요.'));
 }
