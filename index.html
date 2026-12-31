@@ -216,6 +216,12 @@ function renderManual() {
       return new Option(md(date) + ' (' + weekday(date) + ')' + (i ? '' : ' 오늘'), date);
     }));
   }
+  // 내 기록이 있는 날짜에 ✓ 표시
+  const done = new Set((data.history || []).filter(r => r[1] === me).map(r => r[0]));
+  [...box.options].forEach(o => {
+    const d = o.value, text = (done.has(d) ? '✓ ' : '') + md(d) + ' (' + weekday(d) + ')' + (d === data.date ? ' 오늘' : '');
+    if (o.text !== text) o.text = text;
+  });
   const row = (data.history || []).find(r => r[0] === box.value && r[1] === me);
   $('saved').textContent = row ? '현재 기록: ' + describe(row[2]) : '기록 없음';
   $('erase').hidden = !row;
