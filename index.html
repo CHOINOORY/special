@@ -200,7 +200,7 @@ function renderWeek() {
       li.append(el('b', label(t)), el('span', list.join(', ') + ' (' + list.length + '명)'));
       ul.append(li);
     });
-    out.push(el('h3', md(date) + ' (' + '월화수목금토일'[i] + ') · ' + rows.length + '명'), ul);
+    out.unshift(el('h3', md(date) + ' (' + '월화수목금토일'[i] + ') · ' + rows.length + '명'), ul);
   });
   $('days').replaceChildren(...(out.length ? out : [el('p', '이 주에는 기록이 없어요.')]));
 }
