@@ -49,6 +49,12 @@ main{max-width:1000px}
 #week ul{list-style:none;margin:0;padding:4px 14px;background:var(--card);border-radius:12px}
 #week li{display:grid;grid-template-columns:7.2em 1fr;gap:10px;padding:8px 0;word-break:keep-all;font-variant-numeric:tabular-nums}
 #missing,#prevmissing{margin-top:8px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;word-break:keep-all}
+#cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+#cal button{margin:0;padding:6px 0;min-width:0;display:flex;flex-direction:column;align-items:center;line-height:1.3}
+#cal button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+#cal small{font-size:13px;font-weight:400}
+#cal b{font-size:19px}
+#cal i{font-style:normal;font-size:10px;height:13px}
 </style>
 </head>
 <body>
@@ -104,6 +110,7 @@ main{max-width:1000px}
 </div>
 <div id="week" hidden>
 <div class="nav"><button id="prev" aria-label="이전 주">◀</button><b id="range"></b><button id="next" aria-label="다음 주">▶</button></div>
+<div id="cal"></div>
 <div id="days"></div>
 </div>
 </div>
@@ -132,7 +139,7 @@ const store = {
   get(k){ try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set(k,v){ try { localStorage.setItem(k,v); } catch {} }
 };
-let pw = store.get('pw'), me = store.get('name'), data = null, busy = false, pending = null, updated = '', failed = false, weeksAgo = 0;
+let pw = store.get('pw'), me = store.get('name'), data = null, busy = false, pending = null, updated = '', failed = false, weeksAgo = 0, picked = '';
 
 async function call(extra) {
   if (!pw) return;
@@ -251,19 +258,28 @@ function renderWeek() {
   $('prev').disabled = weeksAgo >= 4;
   $('next').disabled = weeksAgo === 0;
   if (!data.history) return $('days').replaceChildren(el('p', 'Code.gs를 새 버전으로 배포해 주세요.'));
-  const out = [];
-  [...dates].reverse().forEach(date => {
-    const pairs = data.history.filter(r => r[0] === date).map(r => [r[1], r[2]]);
-    if (!pairs.length) return;
-    const ul = document.createElement('ul');
-    group(pairs).forEach(g => {
-      const li = document.createElement('li');
-      li.append(el('b', g.label), el('span', g.names + ' (' + g.count + '명)'));
-      ul.append(li);
-    });
-    out.push(el('h3', md(date) + ' (' + weekday(date) + ') · ' + pairs.length + '명'), ul);
+  if (!dates.includes(picked)) // 주를 옮기면 오늘, 없으면 그 주의 마지막 기록일
+    picked = dates.includes(data.date) ? data.date :
+      dates.filter(x => data.history.some(r => r[0] === x)).pop() || dates[0];
+  $('cal').replaceChildren(...dates.map(date => {
+    const b = document.createElement('button');
+    const has = data.history.some(r => r[0] === date);
+    b.append(el('small', weekday(date)), el('b', +date.slice(8)), el('i', has ? '●' : ''));
+    b.setAttribute('aria-pressed', date === picked);
+    b.setAttribute('aria-label', md(date) + ' ' + weekday(date) + '요일' + (has ? ', 기록 있음' : ''));
+    b.disabled = date > data.date;
+    b.onclick = () => { picked = date; renderWeek(); };
+    return b;
+  }));
+  const pairs = data.history.filter(r => r[0] === picked).map(r => [r[1], r[2]]);
+  const ul = document.createElement('ul');
+  group(pairs).forEach(g => {
+    const li = document.createElement('li');
+    li.append(el('b', g.label), el('span', g.names + ' (' + g.count + '명)'));
+    ul.append(li);
   });
-  $('days').replaceChildren(...(out.length ? out : [el('p', '이 주에는 기록이 없어요.')]));
+  $('days').replaceChildren(el('h3', md(picked) + ' (' + weekday(picked) + ') · ' + pairs.length + '명'),
+    pairs.length ? ul : el('p', '이 날은 기록이 없어요.'));
 }
 
 function showTab(week) {
