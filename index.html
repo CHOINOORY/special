@@ -36,6 +36,15 @@ main{max-width:1000px}
 }
 .link{background:none;border:0;color:var(--sub);text-decoration:underline;font-weight:400}
 [hidden]{display:none!important}
+#board span{word-break:keep-all}
+.tabs,.nav{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+.tabs button,.nav button{margin:0}
+.tabs button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.nav button{width:56px;flex:none}
+.nav b{flex:1;text-align:center}
+#week h3{font-size:16px;margin:16px 0 6px}
+#week ul{list-style:none;margin:0;padding:4px 14px;background:var(--card);border-radius:12px}
+#week li{display:grid;grid-template-columns:7.2em 1fr;gap:10px;padding:8px 0;word-break:keep-all;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -65,9 +74,19 @@ main{max-width:1000px}
 </div>
 </div>
 <div>
+<div class="tabs">
+<button id="tab-today" aria-pressed="true">오늘</button>
+<button id="tab-week" aria-pressed="false">주간 기록</button>
+</div>
+<div id="today">
 <h2 id="title">오늘 퇴근 현황</h2>
 <ul id="board"></ul>
 <p id="updated"></p>
+</div>
+<div id="week" hidden>
+<div class="nav"><button id="prev" aria-label="이전 주">◀</button><b id="range"></b><button id="next" aria-label="다음 주">▶</button></div>
+<div id="days"></div>
+</div>
 </div>
 </section>
 </main>
@@ -84,7 +103,7 @@ const store = {
   get(k){ try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set(k,v){ try { localStorage.setItem(k,v); } catch {} }
 };
-let pw = store.get('pw'), me = store.get('name'), data = null, busy = false, pending = null, updated = '', failed = false;
+let pw = store.get('pw'), me = store.get('name'), data = null, busy = false, pending = null, updated = '', failed = false, weeksAgo = 0;
 
 async function call(extra) {
   if (!pw) return;
@@ -155,6 +174,42 @@ function render() {
     return li;
   }));
   $('updated').textContent = '마지막 갱신 ' + updated;
+  renderWeek();
+}
+
+// 월요일~일요일 단위. 기록은 30일 동안 보관
+function renderWeek() {
+  const day = new Date(data.date + 'T00:00:00Z');
+  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7 - weeksAgo * 7);
+  const dates = [...Array(7)].map((_, i) => new Date(+day + i * 864e5).toISOString().slice(0,10));
+  const md = d => +d.slice(5,7) + '/' + +d.slice(8);
+  $('range').textContent = md(dates[0]) + ' ~ ' + md(dates[6]);
+  $('prev').disabled = weeksAgo >= 4;
+  $('next').disabled = weeksAgo === 0;
+  const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+  if (!data.history) return $('days').replaceChildren(el('p', 'Code.gs를 새 버전으로 배포해 주세요.'));
+  const out = [];
+  dates.forEach((date, i) => {
+    const rows = data.history.filter(r => r[0] === date && TIMES.includes(r[2]));
+    if (!rows.length) return;
+    const ul = document.createElement('ul');
+    TIMES.forEach(t => {
+      const list = rows.filter(r => r[2] === t).map(r => r[1]);
+      if (!list.length) return;
+      const li = document.createElement('li');
+      li.append(el('b', label(t)), el('span', list.join(', ') + ' (' + list.length + '명)'));
+      ul.append(li);
+    });
+    out.push(el('h3', md(date) + ' (' + '월화수목금토일'[i] + ') · ' + rows.length + '명'), ul);
+  });
+  $('days').replaceChildren(...(out.length ? out : [el('p', '이 주에는 기록이 없어요.')]));
+}
+
+function showTab(week) {
+  $('today').hidden = week;
+  $('week').hidden = !week;
+  $('tab-today').setAttribute('aria-pressed', !week);
+  $('tab-week').setAttribute('aria-pressed', week);
 }
 
 TIMES.forEach(t => {
@@ -163,6 +218,10 @@ TIMES.forEach(t => {
   b.onclick = () => choose(t);
   $('times').append(b);
 });
+$('tab-today').onclick = () => showTab(false);
+$('tab-week').onclick = () => showTab(true);
+$('prev').onclick = () => { weeksAgo++; renderWeek(); };
+$('next').onclick = () => { weeksAgo--; renderWeek(); };
 $('cancel').onclick = () => choose('');
 $('enter').onclick = () => { pw = $('pw').value; call(); };
 $('pick').onclick = () => { me = $('name').value; store.set('name', me); render(); };
